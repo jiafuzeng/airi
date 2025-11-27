@@ -15,7 +15,6 @@ import { useBroadcastChannel } from '@vueuse/core'
 // import { createTransformers } from '@xsai-transformers/embed'
 // import embedWorkerURL from '@xsai-transformers/embed/worker?worker&url'
 // import { embed } from '@xsai/embed'
-import { generateSpeech } from '@xsai/generate-speech'
 import { storeToRefs } from 'pinia'
 import { onMounted, onUnmounted, ref } from 'vue'
 
@@ -200,11 +199,14 @@ async function handleSpeechGeneration(ctx: { data: TTSChunkItem }) {
       ? speechStore.generateSSML(ctx.data.chunk, activeSpeechVoice.value, { ...providerConfig, pitch: pitch.value })
       : ctx.data.chunk
 
-    const res = await generateSpeech({
-      ...provider.speech(activeSpeechModel.value, providerConfig),
+    // 使用 speechStore.speech 方法，它会自动处理 GPT-SoVITS 的特殊 API 格式
+    const res = await speechStore.speech(
+      provider,
+      activeSpeechModel.value,
       input,
-      voice: activeSpeechVoice.value.id,
-    })
+      activeSpeechVoice.value.id,
+      providerConfig,
+    )
 
     const audioBuffer = await audioContext.decodeAudioData(res)
     playbackQueue.value.enqueue({ audioBuffer, text: ctx.data.chunk, special: ctx.data.special })

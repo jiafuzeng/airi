@@ -34,7 +34,8 @@ import { parseColor } from 'unocss/preset-mini'
 // attempt to connect to the server before timing out.
 //
 // [^1]: https://github.com/nodejs/node/pull/44731/files#diff-d76469e9e7f555294a7a5488c5c8fc4ef8ce5aea448cc26a1322d1ab693e09caR921
-setDefaultAutoSelectFamilyAttemptTimeout(1000)
+// 增加超时时间以处理字体 API 连接问题
+setDefaultAutoSelectFamilyAttemptTimeout(3000)
 
 export function presetStoryMockHover(): PresetOrFactoryAwaitable {
   return {

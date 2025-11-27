@@ -62,6 +62,27 @@ export default defineConfig({
         `${resolve(join(import.meta.dirname, '..', '..', 'packages', 'stage-pages', 'src'))}/*.vue`,
       ],
     },
+    // 代理配置：用于解决 GPT-SoVITS 等外部服务的 CORS 问题
+    // 如果遇到 CORS 错误，可以在配置中将 Base URL 设置为 /api/gpt-sovits
+    // 然后取消下面的注释来启用代理
+    // proxy: {
+    //   '/api/gpt-sovits': {
+    //     target: 'http://103.231.86.148:9880',
+    //     changeOrigin: true,
+    //     rewrite: (path) => path.replace(/^\/api\/gpt-sovits/, ''),
+    //     configure: (proxy, _options) => {
+    //       proxy.on('error', (err, _req, _res) => {
+    //         console.log('proxy error', err)
+    //       })
+    //       proxy.on('proxyReq', (proxyReq, req, _res) => {
+    //         console.log('Sending Request to the Target:', req.method, req.url)
+    //       })
+    //       proxy.on('proxyRes', (proxyRes, req, _res) => {
+    //         console.log('Received Response from the Target:', proxyRes.statusCode, req.url)
+    //       })
+    //     },
+    //   },
+    // },
   },
   plugins: [
     Info(),

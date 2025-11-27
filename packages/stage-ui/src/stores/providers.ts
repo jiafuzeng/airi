@@ -1230,6 +1230,108 @@ export const useProvidersStore = defineStore('providers', () => {
         },
       },
     },
+    'gpt-sovits': {
+      id: 'gpt-sovits',
+      category: 'speech',
+      tasks: ['text-to-speech'],
+      nameKey: 'settings.pages.providers.provider.gpt-sovits.title',
+      name: 'GPT-SoVITS',
+      descriptionKey: 'settings.pages.providers.provider.gpt-sovits.description',
+      description: 'GPT-SoVITS TTS',
+      iconColor: 'i-lobe-icons:openai',
+      defaultOptions: () => ({
+        baseUrl: 'http://127.0.0.1', // 只包含地址，不包含端口号
+        voicePorts: [
+          { name: '声线 1', port: '9880' },
+        ],
+        textLang: 'zh',
+        textSplitMethod: 'cut5',
+        speedFactor: 1.0,
+        topK: 5,
+        topP: 1.0,
+        temperature: 1.0,
+        batchSize: 1,
+        mediaType: 'wav',
+      }),
+      createProvider: async (config) => {
+        const provider: SpeechProvider = {
+          speech: () => {
+            const baseUrl = (config.baseUrl as string).endsWith('/') ? (config.baseUrl as string).slice(0, -1) : config.baseUrl as string
+            return {
+              baseURL: `${baseUrl}/tts`,
+              model: 'gpt-sovits',
+            }
+          },
+        }
+        return provider
+      },
+      capabilities: {
+        // GPT-SoVITS 可能不支持列出语音，返回空数组或默认语音
+        listVoices: async () => {
+          // GPT-SoVITS 通常不需要单独的语音列表，使用默认语音
+          return [
+            {
+              id: 'default',
+              name: 'Default Voice',
+              provider: 'gpt-sovits',
+              languages: [
+                { code: 'zh', title: 'Chinese' },
+                { code: 'ja', title: 'Japanese' },
+                { code: 'en', title: 'English' },
+              ],
+            },
+          ]
+        },
+      },
+      validators: {
+        validateProviderConfig: (config) => {
+          const errors = [
+            !config.baseUrl && new Error('Base URL 是必需的。默认为 http://127.0.0.1:9880/'),
+          ].filter(Boolean)
+
+          if (!config.baseUrl) {
+            return {
+              errors,
+              reason: errors.map(e => String(e)).join(', ') || '',
+              valid: false,
+            }
+          }
+
+          // GPT-SoVITS 的 baseUrl 验证（允许不以 / 结尾，因为我们会手动添加 /tts）
+          if (typeof config.baseUrl !== 'string') {
+            return {
+              errors: [new Error('Base URL must be a string.')],
+              reason: 'Base URL must be a string.',
+              valid: false,
+            }
+          }
+
+          try {
+            const url = new URL(config.baseUrl)
+            if (url.host.length === 0) {
+              return {
+                errors: [new Error('Base URL is not absolute. Try to include a scheme (http:// or https://).')],
+                reason: 'Base URL is not absolute. Try to include a scheme (http:// or https://).',
+                valid: false,
+              }
+            }
+          }
+          catch {
+            return {
+              errors: [new Error('Base URL is not a valid URL.')],
+              reason: 'Base URL is not a valid URL.',
+              valid: false,
+            }
+          }
+
+          return {
+            errors,
+            reason: errors.filter(e => e).map(e => String(e)).join(', ') || '',
+            valid: true,
+          }
+        },
+      },
+    },
     'alibaba-cloud-model-studio': {
       id: 'alibaba-cloud-model-studio',
       category: 'speech',

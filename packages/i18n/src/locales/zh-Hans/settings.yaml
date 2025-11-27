@@ -484,6 +484,28 @@ pages:
       index-tts-vllm:
         description: https://index-tts.github.io/
         title: Bilibili / IndexTTS
+      gpt-sovits:
+        description: GPT-SoVITS 本地 TTS 服务
+        title: GPT-SoVITS
+        fields:
+          textLang:
+            description: 要合成的文本语言
+            label: 文本语言
+          textSplitMethod:
+            description: 文本切分方法，用于处理长文本
+            label: 文本切分方法
+          speedFactor:
+            description: 语音速度因子，1.0 为正常速度
+            label: 语速
+          topK:
+            description: Top-K 采样参数，控制生成的多样性
+            label: Top K
+          topP:
+            description: Top-P 采样参数，控制生成的多样性
+            label: Top P
+          temperature:
+            description: 温度参数，控制生成的随机性
+            label: Temperature
       azure-ai-foundry:
         description: Azure AI Foundry
         title: Azure AI Foundry

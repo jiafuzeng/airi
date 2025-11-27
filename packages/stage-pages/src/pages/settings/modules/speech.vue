@@ -18,7 +18,6 @@ import {
   FieldRange,
   Textarea,
 } from '@proj-airi/ui'
-import { generateSpeech } from '@xsai/generate-speech'
 import { storeToRefs } from 'pinia'
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -103,21 +102,34 @@ async function generateTestSpeech() {
       ? ssmlText.value
       : speechStore.supportsSSML ? speechStore.generateSSML(testText.value, activeSpeechVoice.value, { ...providerConfig, pitch: pitch.value }) : testText.value
 
-    const response = await generateSpeech({
-      ...provider.speech(activeSpeechModel.value, providerConfig),
+    // 使用 speechStore.speech 方法，它会自动处理 GPT-SoVITS 的特殊 API 格式
+    const response = await speechStore.speech(
+      provider,
+      activeSpeechModel.value,
       input,
-      voice: activeSpeechVoice.value.id,
-    })
+      activeSpeechVoice.value.id,
+      providerConfig,
+    )
 
-    // Convert the response to a blob and create an object URL
-    audioUrl.value = URL.createObjectURL(new Blob([response]))
+    // 确定音频 MIME 类型（GPT-SoVITS 默认返回 WAV 格式）
+    const providerConfigForMime = providersStore.getProviderConfig(activeSpeechProvider.value)
+    const mediaType = providerConfigForMime.mediaType || 'wav'
+    const mimeType = mediaType === 'wav' ? 'audio/wav' : mediaType === 'ogg' ? 'audio/ogg' : mediaType === 'aac' ? 'audio/aac' : 'audio/wav'
 
-    // Play the audio
+    // Convert the response to a blob with correct MIME type and create an object URL
+    audioUrl.value = URL.createObjectURL(new Blob([response], { type: mimeType }))
+
+    // Play the audio after ensuring it's loaded
     setTimeout(() => {
       if (audioPlayer.value) {
-        audioPlayer.value.play()
+        // 确保音频元素已加载
+        audioPlayer.value.load()
+        audioPlayer.value.play().catch((error) => {
+          console.warn('自动播放失败，用户需要手动点击播放按钮:', error)
+          errorMessage.value = '音频已生成，请点击播放按钮试听'
+        })
       }
-    }, 100)
+    }, 200)
   }
   catch (error) {
     console.error('Error generating speech:', error)

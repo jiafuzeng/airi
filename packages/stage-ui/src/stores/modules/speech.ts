@@ -149,6 +149,123 @@ export const useSpeechStore = defineStore('speech', () => {
     voice: string,
     providerConfig: Record<string, any> = {},
   ): Promise<ArrayBuffer> {
+    // GPT-SoVITS 使用自定义 API 格式，需要特殊处理
+    if (activeSpeechProvider.value === 'gpt-sovits') {
+      if (!input || !input.trim()) {
+        throw new Error('输入文本不能为空')
+      }
+
+      // 确保 baseUrl 存在
+      if (!providerConfig.baseUrl) {
+        throw new Error('请先配置 GPT-SoVITS Base URL（默认: http://127.0.0.1）')
+      }
+
+      // 处理 baseUrl，确保格式正确（只包含地址，不包含端口号）
+      let apiBaseUrl = String(providerConfig.baseUrl).trim()
+      if (!apiBaseUrl) {
+        throw new Error('Base URL 不能为空')
+      }
+
+      // 移除末尾的斜杠
+      if (apiBaseUrl.endsWith('/')) {
+        apiBaseUrl = apiBaseUrl.slice(0, -1)
+      }
+
+      // 移除端口号（如果存在）
+      const urlMatch = apiBaseUrl.match(/^(https?:\/\/[^:]+)(:\d+)?/)
+      if (urlMatch) {
+        apiBaseUrl = urlMatch[1] // 只保留协议和地址部分
+      }
+      else {
+        // 如果没有协议，添加默认的 http://
+        if (!apiBaseUrl.startsWith('http://') && !apiBaseUrl.startsWith('https://')) {
+          apiBaseUrl = `http://${apiBaseUrl}`
+        }
+      }
+
+      // 从 voice 获取端口号（voice ID 就是端口号）
+      const port = voice || '9880'
+      if (!port || !/^\d+$/.test(port)) {
+        throw new Error(`无效的端口号: ${port}`)
+      }
+
+      // 构建完整的 API URL: baseUrl + 端口号 + /tts（直接请求目标地址）
+      const apiUrl = `${apiBaseUrl}:${port}/tts`
+
+      // 准备请求参数
+      const params = {
+        text: input.trim(),
+        text_lang: providerConfig.textLang || 'zh',
+        text_split_method: providerConfig.textSplitMethod || 'cut5',
+        batch_size: providerConfig.batchSize || 1,
+        media_type: providerConfig.mediaType || 'wav',
+        streaming_mode: true,
+        top_k: providerConfig.topK || 5,
+        top_p: providerConfig.topP || 1.0,
+        temperature: providerConfig.temperature || 1.0,
+        speed_factor: providerConfig.speedFactor || 1.0,
+        parallel_infer: true,
+        repetition_penalty: 1.35,
+      }
+
+      try {
+        // 直接使用绝对 URL 请求目标地址
+        const url = new URL(apiUrl)
+        Object.keys(params).forEach((key) => {
+          const value = params[key as keyof typeof params]
+          if (value !== undefined && value !== null) {
+            url.searchParams.append(key, String(value))
+          }
+        })
+
+        console.info('[GPT-SoVITS] 直接请求目标地址:', url.toString())
+
+        const response = await fetch(url.toString(), {
+          method: 'GET',
+          headers: {
+            Accept: 'audio/*',
+          },
+          // 增加超时时间，因为 GPT-SoVITS 可能需要较长时间生成音频
+          signal: AbortSignal.timeout(60000), // 60 秒超时
+        })
+
+        if (!response.ok) {
+          let errorText = 'Unknown error'
+          try {
+            errorText = await response.text()
+          }
+          catch {
+            // 忽略文本解析错误
+          }
+          throw new Error(`GPT-SoVITS API 请求失败: ${response.status} ${response.statusText}. ${errorText}`)
+        }
+
+        // 读取流式响应
+        const arrayBuffer = await response.arrayBuffer()
+
+        if (arrayBuffer.byteLength === 0) {
+          throw new Error('GPT-SoVITS API 返回了空的音频数据')
+        }
+
+        return arrayBuffer
+      }
+      catch (error) {
+        if (error instanceof Error) {
+          // 如果是超时错误
+          if (error.name === 'TimeoutError' || error.message.includes('timeout')) {
+            throw new Error('GPT-SoVITS API 请求超时，请检查服务是否正常运行')
+          }
+          // 如果是网络错误
+          if (error.message.includes('Failed to fetch') || error.message.includes('NetworkError')) {
+            throw new Error(`无法连接到 GPT-SoVITS 服务 (${apiBaseUrl})，请确保服务正在运行`)
+          }
+          throw error
+        }
+        throw new Error(`未知错误: ${String(error)}`)
+      }
+    }
+
+    // 其他 provider 使用标准的 generateSpeech 函数
     const response = await generateSpeech({
       ...provider.speech(model, {
         ...providerConfig,

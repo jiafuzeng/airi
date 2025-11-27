@@ -513,6 +513,28 @@ pages:
       index-tts-vllm:
         description: https://index-tts.github.io/
         title: Bilibili / IndexTTS
+      gpt-sovits:
+        description: GPT-SoVITS Local TTS Service
+        title: GPT-SoVITS
+        fields:
+          textLang:
+            description: Language of the text to synthesize
+            label: Text Language
+          textSplitMethod:
+            description: Text splitting method for processing long text
+            label: Text Split Method
+          speedFactor:
+            description: Speech speed factor, 1.0 is normal speed
+            label: Speed
+          topK:
+            description: Top-K sampling parameter, controls generation diversity
+            label: Top K
+          topP:
+            description: Top-P sampling parameter, controls generation diversity
+            label: Top P
+          temperature:
+            description: Temperature parameter, controls generation randomness
+            label: Temperature
       azure-ai-foundry:
         description: Azure AI Foundry
         title: Azure AI Foundry
