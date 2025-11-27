@@ -2,31 +2,31 @@ chat:
   message:
     character-name:
       airi: AIRI
-      core-system: Hệ thống lõi
-      you: Bạn
-message: Nói gì đó...
+      core-system: Core System
+      you: You
+message: Say something...
 operations:
-  load-models: Tải mô hình
+  load-models: Load Models
   load-models-status:
-    loading: Đang tải
-    ready: Sẵn sàng
-select-a-audio-input: Chọn thiết bị âm thanh đầu vào
-select-a-model: Chọn mô hình
-select-a-voice: Chọn giọng nói
+    loading: Loading
+    ready: Ready
+select-a-audio-input: Select a Audio Input
+select-a-model: Select a model
+select-a-voice: Choose a voice
 viewers:
   debug-menu:
-    emotions: Cảm xúc
+    emotions: Emotions
     emotions-btn:
-      angry: 😠 Giận dữ
-      awkward: 😳 Ngại ngùng
-      happy: 😄 Vui vẻ
-      neutral: 🙂 Bình thường
-      question: 🤔 Thắc mắc
-      sad: 😫 Buồn bã
-      surprised: 🤯 Ngạc nhiên
-      think: 🤨 Suy nghĩ
+      angry: '😠 Angry'
+      awkward: '😳 Awkward'
+      happy: '😄 Happy'
+      neutral: '🙂 Neutral'
+      question: '🤔 Question'
+      sad: '😫 Sad'
+      surprised: '🤯 Surprised'
+      think: '🤨 Think'
     vrm:
-      camera: Máy quay
+      camera: Camera
       model:
-        title: Mô hình
-waiting: Đang chờ
+        title: Model
+waiting: Waiting

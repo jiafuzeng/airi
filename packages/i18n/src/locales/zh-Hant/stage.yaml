@@ -2,31 +2,31 @@ chat:
   message:
     character-name:
       airi: AIRI
-      core-system: 核心系統
-      you: 你
-message: 說點什麼...
-select-a-audio-input: 選擇一個音訊輸入裝置
-select-a-model: 選擇一個模型
-select-a-voice: 選擇一個聲線
+      core-system: Core System
+      you: You
+message: Say something...
+operations:
+  load-models: Load Models
+  load-models-status:
+    loading: Loading
+    ready: Ready
+select-a-audio-input: Select a Audio Input
+select-a-model: Select a model
+select-a-voice: Choose a voice
 viewers:
   debug-menu:
-    emotions: 表情
+    emotions: Emotions
     emotions-btn:
-      angry: 😠 生氣
-      awkward: 😳 尷尬
-      happy: 😄 開心
-      neutral: 🙂 日常
-      question: 🤔 疑問
-      sad: 😫 難過
-      surprised: 🤯 驚喜
-      think: 🤨 思考
+      angry: '😠 Angry'
+      awkward: '😳 Awkward'
+      happy: '😄 Happy'
+      neutral: '🙂 Neutral'
+      question: '🤔 Question'
+      sad: '😫 Sad'
+      surprised: '🤯 Surprised'
+      think: '🤨 Think'
     vrm:
-      camera: 攝影機
+      camera: Camera
       model:
-        title: 模型
-waiting: 等待中
-operations:
-  load-models: 載入模型
-  load-models-status:
-    loading: 模型載入中
-    ready: 已就緒
+        title: Model
+waiting: Waiting
