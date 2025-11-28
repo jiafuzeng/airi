@@ -81,7 +81,30 @@ export const useSpeechStore = defineStore('speech', () => {
     speechProviderError.value = null
 
     try {
-      const voices = await providersStore.getProviderMetadata(provider).capabilities.listVoices?.(providersStore.getProviderConfig(provider)) || []
+      let voices = await providersStore.getProviderMetadata(provider).capabilities.listVoices?.(providersStore.getProviderConfig(provider)) || []
+      
+      // 对于 GPT-SoVITS，从 voicePorts 配置中加载自定义声线
+      if (provider === 'gpt-sovits') {
+        const providerConfig = providersStore.getProviderConfig(provider)
+        const voicePorts = providerConfig.voicePorts as Array<{ name: string, port: string }> | undefined
+        if (voicePorts && Array.isArray(voicePorts)) {
+          const customVoices = voicePorts.map(voicePort => ({
+            id: voicePort.port, // 使用端口号作为 ID
+            name: `${voicePort.name} (端口: ${voicePort.port})`,
+            description: `GPT-SoVITS 自定义声线 - ${voicePort.name}`,
+            previewURL: undefined,
+            provider: 'gpt-sovits',
+            languages: [
+              { code: 'zh', title: 'Chinese' },
+              { code: 'ja', title: 'Japanese' },
+              { code: 'en', title: 'English' },
+            ],
+            compatibleModels: undefined, // 所有模型都兼容
+          }))
+          voices = [...voices, ...customVoices]
+        }
+      }
+      
       availableVoices.value[provider] = voices
       return voices
     }
@@ -104,6 +127,14 @@ export const useSpeechStore = defineStore('speech', () => {
   watch(activeSpeechProvider, async (newProvider) => {
     if (newProvider) {
       await loadVoicesForProvider(newProvider)
+      // 加载完成后，尝试设置 activeSpeechVoice
+      if (activeSpeechVoiceId.value) {
+        const voices = availableVoices.value[newProvider] || []
+        activeSpeechVoice.value = voices.find(voice => voice.id === activeSpeechVoiceId.value)
+        if (!activeSpeechVoice.value) {
+          console.warn('[SpeechStore] 未找到保存的语音 ID:', activeSpeechVoiceId.value)
+        }
+      }
       // Don't reset voice settings when changing providers to allow for persistence
     }
   })
@@ -117,19 +148,50 @@ export const useSpeechStore = defineStore('speech', () => {
   })
 
   watch(activeSpeechVoiceId, (voiceId) => {
-    if (voiceId) {
-      activeSpeechVoice.value = availableVoices.value[activeSpeechProvider.value]?.find(voice => voice.id === voiceId)
+    if (voiceId && activeSpeechProvider.value) {
+      const voices = availableVoices.value[activeSpeechProvider.value] || []
+      const voice = voices.find(v => v.id === voiceId)
+      if (voice) {
+        activeSpeechVoice.value = voice
+      } else {
+        console.warn('[SpeechStore] 未找到语音 ID:', voiceId)
+        activeSpeechVoice.value = undefined
+      }
+    } else if (!voiceId) {
+      activeSpeechVoice.value = undefined
     }
   }, {
     immediate: true,
   })
 
   watch(availableVoices, (voices) => {
-    if (activeSpeechVoiceId.value) {
-      activeSpeechVoice.value = voices[activeSpeechProvider.value]?.find(voice => voice.id === activeSpeechVoiceId.value)
+    if (activeSpeechVoiceId.value && activeSpeechProvider.value) {
+      const providerVoices = voices[activeSpeechProvider.value] || []
+      const voice = providerVoices.find(v => v.id === activeSpeechVoiceId.value)
+      if (voice) {
+        activeSpeechVoice.value = voice
+      } else {
+        console.warn('[SpeechStore] availableVoices 更新，但未找到语音 ID:', activeSpeechVoiceId.value)
+      }
     }
   }, {
     immediate: true,
+    deep: true,
+  })
+  
+  // 监听 GPT-SoVITS 的 voicePorts 配置变化
+  watch(() => {
+    if (activeSpeechProvider.value === 'gpt-sovits') {
+      const config = providersStore.getProviderConfig('gpt-sovits')
+      return config.voicePorts
+    }
+    return null
+  }, async (voicePorts) => {
+    if (activeSpeechProvider.value === 'gpt-sovits' && voicePorts) {
+      await loadVoicesForProvider('gpt-sovits')
+    }
+  }, {
+    deep: true,
   })
 
   /**
@@ -217,8 +279,6 @@ export const useSpeechStore = defineStore('speech', () => {
             url.searchParams.append(key, String(value))
           }
         })
-
-        console.info('[GPT-SoVITS] 直接请求目标地址:', url.toString())
 
         const response = await fetch(url.toString(), {
           method: 'GET',

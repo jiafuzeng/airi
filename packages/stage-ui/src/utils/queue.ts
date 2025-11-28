@@ -76,6 +76,7 @@ export function createQueue<T>(options: {
           emit('result', payload, result, handler)
         }
         catch (err) {
+          console.error('[Queue] handler 执行出错:', err)
           // Keep `unknown` and let the event listener handle the error type
           emit('error', payload, err, handler)
           continue

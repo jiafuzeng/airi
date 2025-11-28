@@ -9,9 +9,10 @@ export const useServerStore = defineStore('server', () => {
     server.value = new Client({
       name: 'stage-web',
       autoConnect: false,
-      autoReconnect: true,
+      autoReconnect: false, // 禁用自动重连，避免大量连接尝试
+      maxReconnectAttempts: 0, // 不重试
       onError: (error) => {
-        console.error(error)
+        console.warn('[Server] WebSocket 连接错误:', error)
       },
     })
   })

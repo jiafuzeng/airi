@@ -20,8 +20,11 @@ export const useModsChannelServerStore = defineStore('mods:channels:proj-airi:se
           'ui:configure',
           'module:authenticated',
         ],
+        autoReconnect: false, // 禁用自动重连，避免大量连接尝试
+        maxReconnectAttempts: 0, // 不重试
         onError: (error) => {
-          reject(error)
+          console.warn('[ChannelServer] WebSocket 连接错误:', error)
+          // 不立即 reject，允许手动重试
         },
       })
 

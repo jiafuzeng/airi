@@ -149,38 +149,104 @@ export const usePipelineCharacterSpeechPlaybackQueueStore = defineStore('pipelin
   const playbackQueue = ref(invoke(() => {
     return createQueue<{ audioBuffer: AudioBuffer, text: string, special: string | null }>({
       handlers: [
-        (ctx) => {
-          return new Promise((resolve) => {
-            clearPlaying()
+        async (ctx) => {
+          return new Promise(async (resolve) => {
+            try {
+              if (!ctx.data.audioBuffer) {
+                console.error('[Playback] ❌ AudioBuffer 不存在')
+                resolve()
+                return
+              }
+              
+              clearPlaying()
 
-            if (!audioContext.value) {
-              resolve()
-              return
-            }
-
-            // Create an AudioBufferSourceNode
-            const source = audioContext.value.createBufferSource()
-            source.buffer = ctx.data.audioBuffer
-
-            // Connect the source to the AudioContext's destination (the speakers)
-            source.connect(audioContext.value.destination)
-            // Connect the source to the analyzer
-            source.connect(audioAnalyser.value!)
-
-            // Start playing the audio
-            for (const hook of onPlaybackStartedHooks.value) hook({ text: ctx.data.text })
-
-            currentAudioSource.value = source
-            source.start(0)
-            source.onended = () => {
-              // Play special token: delay or emotion
-              if (ctx.data.special) {
-                for (const hook of onPlaybackFinishedHooks.value)
-                  hook({ special: ctx.data.special })
+              if (!audioContext.value) {
+                console.error('[Playback] ❌ AudioContext 未初始化')
+                resolve()
+                return
               }
 
-              if (currentAudioSource.value === source) {
-                currentAudioSource.value = undefined
+              if (!audioContext.value.destination) {
+                console.error('[Playback] ❌ AudioContext.destination 不存在')
+                resolve()
+                return
+              }
+
+              // 确保 AudioContext 处于运行状态
+              if (audioContext.value.state === 'suspended') {
+                try {
+                  await audioContext.value.resume()
+                } catch (error) {
+                  console.error('[Playback] ❌ 恢复 AudioContext 失败:', error)
+                  resolve()
+                  return
+                }
+              }
+              
+              // 再次检查状态
+              if (audioContext.value.state !== 'running') {
+                try {
+                  await audioContext.value.resume()
+                } catch (error) {
+                  console.error('[Playback] ❌ 强制恢复 AudioContext 失败:', error)
+                  // 即使恢复失败，也继续尝试播放
+                }
+              }
+
+              // Create an AudioBufferSourceNode
+              const source = audioContext.value.createBufferSource()
+              source.buffer = ctx.data.audioBuffer
+
+              // Connect the source to the AudioContext's destination (the speakers)
+              source.connect(audioContext.value.destination)
+              
+              // Connect the source to the analyzer (if available)
+              if (audioAnalyser.value) {
+                source.connect(audioAnalyser.value)
+              }
+
+              // Start playing the audio
+              for (const hook of onPlaybackStartedHooks.value) hook({ text: ctx.data.text })
+
+              currentAudioSource.value = source
+              
+              try {
+                // 再次确保 AudioContext 处于运行状态
+                if (audioContext.value.state !== 'running') {
+                  await audioContext.value.resume()
+                }
+                
+                source.start(0)
+              } catch (error) {
+                console.error('[Playback] ❌ 启动音频播放失败:', error)
+                if (error instanceof Error) {
+                  console.error('[Playback] 错误详情:', error.message, error.stack)
+                }
+                resolve()
+                return
+              }
+              
+              source.onended = () => {
+                // Play special token: delay or emotion
+                if (ctx.data.special) {
+                  for (const hook of onPlaybackFinishedHooks.value)
+                    hook({ special: ctx.data.special })
+                }
+
+                if (currentAudioSource.value === source) {
+                  currentAudioSource.value = undefined
+                }
+                resolve()
+              }
+              
+              source.onerror = (error) => {
+                console.error('[Playback] ❌ 音频播放错误:', error)
+                resolve()
+              }
+            } catch (error) {
+              console.error('[Playback] ❌ 播放过程中发生未捕获的错误:', error)
+              if (error instanceof Error) {
+                console.error('[Playback] 错误详情:', error.message, error.stack)
               }
               resolve()
             }
@@ -211,6 +277,7 @@ export const usePipelineCharacterSpeechPlaybackQueueStore = defineStore('pipelin
 
     currentAudioSource,
     playbackQueue,
+    audioContext, // 暴露 audioContext 供外部使用
   }
 })
 

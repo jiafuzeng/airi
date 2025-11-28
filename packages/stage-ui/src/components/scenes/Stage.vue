@@ -16,7 +16,7 @@ import { useBroadcastChannel } from '@vueuse/core'
 // import embedWorkerURL from '@xsai-transformers/embed/worker?worker&url'
 // import { embed } from '@xsai/embed'
 import { storeToRefs } from 'pinia'
-import { onMounted, onUnmounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 
 import Live2DScene from './Live2D.vue'
 
@@ -67,13 +67,50 @@ clearTextSegmentationHooks()
 
 const characterSpeechPlaybackQueue = usePipelineCharacterSpeechPlaybackQueueStore()
 const { connectAudioContext, connectAudioAnalyser, clearAll, onPlaybackStarted, onPlaybackFinished } = characterSpeechPlaybackQueue
-const { currentAudioSource, playbackQueue } = storeToRefs(characterSpeechPlaybackQueue)
+const { currentAudioSource, playbackQueue, audioContext: playbackAudioContext } = storeToRefs(characterSpeechPlaybackQueue)
 
 const settingsStore = useSettings()
 const { stageModelRenderer, stageViewControlsEnabled, live2dDisableFocus, stageModelSelectedUrl } = storeToRefs(settingsStore)
 const { mouthOpenSize } = storeToRefs(useSpeakingStore())
-const { audioContext, calculateVolume } = useAudioContext()
-connectAudioContext(audioContext)
+const audioContextStore = useAudioContext()
+const { audioContext, calculateVolume } = audioContextStore
+
+// 强制连接 AudioContext 到播放队列
+function forceConnectAudioContext() {
+  if (!audioContext.value) {
+    return false
+  }
+
+  connectAudioContext(audioContext.value)
+
+  // 立即验证
+  if (playbackAudioContext.value) {
+    return true
+  }
+  else {
+    console.error('[Stage] ❌ 连接失败：playbackAudioContext.value 仍然为空')
+    return false
+  }
+}
+
+// 立即尝试连接
+if (audioContext.value) {
+  forceConnectAudioContext()
+}
+
+// 监听 audioContext 的变化，一旦可用就立即连接
+watch(audioContext, (newContext) => {
+  if (newContext) {
+    forceConnectAudioContext()
+  }
+}, { immediate: true })
+
+// 在 onMounted 中强制连接
+onMounted(() => {
+  if (audioContext.value) {
+    forceConnectAudioContext()
+  }
+})
 
 const { onBeforeMessageComposed, onBeforeSend, onTokenLiteral, onTokenSpecial, onStreamEnd, onAssistantResponseEnd, clearHooks } = useChatStore()
 // WORKAROUND: clear previous hooks to avoid duplicate calls
@@ -91,13 +128,44 @@ const showStage = ref(true)
 type CaptionChannelEvent
   = | { type: 'caption-speaker', text: string }
     | { type: 'caption-assistant', text: string }
-const { post: postCaption } = useBroadcastChannel<CaptionChannelEvent, CaptionChannelEvent>({ name: 'airi-caption-overlay' })
+const { post: postCaptionRaw } = useBroadcastChannel<CaptionChannelEvent, CaptionChannelEvent>({ name: 'airi-caption-overlay' })
 const assistantCaption = ref('')
 
 type PresentEvent
   = | { type: 'assistant-reset' }
     | { type: 'assistant-append', text: string }
-const { post: postPresent } = useBroadcastChannel<PresentEvent, PresentEvent>({ name: 'airi-chat-present' })
+const { post: postPresentRaw } = useBroadcastChannel<PresentEvent, PresentEvent>({ name: 'airi-chat-present' })
+
+// 安全的 BroadcastChannel 包装函数，处理通道关闭的情况
+function postCaption(event: CaptionChannelEvent) {
+  try {
+    postCaptionRaw(event)
+  }
+  catch (error) {
+    // BroadcastChannel 可能已关闭，忽略错误
+    if (error instanceof Error && error.name === 'InvalidStateError') {
+      // Channel is closed, ignore
+      return
+    }
+    // 其他错误仍然记录
+    console.error('[Stage] postCaption 失败:', error)
+  }
+}
+
+function postPresent(event: PresentEvent) {
+  try {
+    postPresentRaw(event)
+  }
+  catch (error) {
+    // BroadcastChannel 可能已关闭，忽略错误
+    if (error instanceof Error && error.name === 'InvalidStateError') {
+      // Channel is closed, ignore
+      return
+    }
+    // 其他错误仍然记录
+    console.error('[Stage] postPresent 失败:', error)
+  }
+}
 
 // TODO: duplicate calls may happen if this component mounted multiple times
 live2dStore.onShouldUpdateView(async () => {
@@ -146,14 +214,12 @@ const emotionsQueue = createQueue<Emotion>({
 
 const emotionMessageContentQueue = useEmotionsMessageQueue(emotionsQueue)
 emotionMessageContentQueue.onHandlerEvent('emotion', (emotion) => {
-  // eslint-disable-next-line no-console
-  console.debug('emotion detected', emotion)
+  // Emotion detected
 })
 
 const delaysQueue = useDelayMessageQueue()
 delaysQueue.onHandlerEvent('delay', (delay) => {
-  // eslint-disable-next-line no-console
-  console.debug('delay detected', delay)
+  // Delay detected
 })
 
 // Play special token: delay or emotion
@@ -168,23 +234,21 @@ onPlaybackFinished(({ special }) => {
 async function handleSpeechGeneration(ctx: { data: TTSChunkItem }) {
   try {
     if (!activeSpeechProvider.value) {
-      console.warn('No active speech provider configured')
+      console.warn('[TTS] No active speech provider configured')
       return
     }
 
     if (!activeSpeechVoice.value) {
-      console.warn('No active speech voice configured')
+      console.warn('[TTS] No active speech voice configured')
       return
     }
 
     const provider = await providersStore.getProviderInstance(activeSpeechProvider.value) as SpeechProviderWithExtraOptions<string, UnElevenLabsOptions>
     if (!provider) {
-      console.error('Failed to initialize speech provider')
+      console.error('[TTS] Failed to initialize speech provider')
       return
     }
 
-    // console.debug("ctx.data.chunk is empty? ", ctx.data.chunk === "")
-    // console.debug("ctx.data.special: ", ctx.data.special)
     if (ctx.data.chunk === '' && !ctx.data.special)
       return
     // If special token only and chunk = ""
@@ -195,8 +259,17 @@ async function handleSpeechGeneration(ctx: { data: TTSChunkItem }) {
 
     const providerConfig = providersStore.getProviderConfig(activeSpeechProvider.value)
 
+    // 从 providerConfig.voiceSettings 中获取 speed 和 volume 参数（如果存在）
+    const voiceSettings = providerConfig.voiceSettings || {}
+    const voiceConfig = {
+      ...providerConfig,
+      pitch: pitch.value,
+      speed: voiceSettings.speed ?? providerConfig.speedFactor ?? 1.0,
+      volume: voiceSettings.volume ?? 0,
+    }
+
     const input = ssmlEnabled.value
-      ? speechStore.generateSSML(ctx.data.chunk, activeSpeechVoice.value, { ...providerConfig, pitch: pitch.value })
+      ? speechStore.generateSSML(ctx.data.chunk, activeSpeechVoice.value, voiceConfig)
       : ctx.data.chunk
 
     // 使用 speechStore.speech 方法，它会自动处理 GPT-SoVITS 的特殊 API 格式
@@ -205,14 +278,99 @@ async function handleSpeechGeneration(ctx: { data: TTSChunkItem }) {
       activeSpeechModel.value,
       input,
       activeSpeechVoice.value.id,
-      providerConfig,
+      voiceConfig,
     )
 
-    const audioBuffer = await audioContext.decodeAudioData(res)
-    playbackQueue.value.enqueue({ audioBuffer, text: ctx.data.chunk, special: ctx.data.special })
+    if (!res || res.byteLength === 0) {
+      console.error('[TTS] 返回的音频数据为空')
+      return
+    }
+
+    // 确保 AudioContext 已初始化
+    if (!audioContext.value) {
+      try {
+        // 创建新的 AudioContext
+        const newContext = new AudioContext()
+        // 尝试恢复（可能需要用户交互）
+        if (newContext.state === 'suspended') {
+          await newContext.resume()
+        }
+        // 更新 store 中的 audioContext
+        audioContextStore.audioContext.value = newContext
+      }
+      catch (error) {
+        console.error('[TTS] ❌ 创建 AudioContext 失败:', error)
+        return
+      }
+    }
+
+    // 确保 AudioContext 处于运行状态
+    let currentContext = audioContext.value
+    if (!currentContext) {
+      console.error('[TTS] ❌ AudioContext 仍然不存在')
+      return
+    }
+
+    if (currentContext.state === 'suspended' || currentContext.state === 'closed') {
+      try {
+        if (currentContext.state === 'closed') {
+          // 如果已关闭，创建新的
+          const newContext = new AudioContext()
+          audioContextStore.audioContext.value = newContext
+          currentContext = newContext
+          if (newContext.state === 'suspended') {
+            await newContext.resume()
+          }
+        }
+        else {
+          await currentContext.resume()
+        }
+      }
+      catch (error) {
+        console.error('[TTS] ❌ 恢复 AudioContext 失败:', error)
+        return
+      }
+    }
+
+    // 确保已连接到播放队列（播放 handler 使用播放队列中的 AudioContext）
+    if (!playbackAudioContext.value) {
+      connectAudioContext(currentContext)
+      // 等待连接完成并验证
+      await new Promise(resolve => setTimeout(resolve, 50))
+      if (!playbackAudioContext.value) {
+        console.error('[TTS] ❌ 连接失败，playbackAudioContext 仍然为空')
+        return
+      }
+    }
+
+    // 必须使用播放队列中的 AudioContext（播放 handler 使用的是这个）
+    const activeAudioContext = playbackAudioContext.value
+
+    if (!activeAudioContext) {
+      console.error('[TTS] ❌ AudioContext 未初始化，无法播放音频')
+      return
+    }
+
+    if (activeAudioContext.state === 'closed') {
+      console.error('[TTS] AudioContext 已关闭，状态:', activeAudioContext.state)
+      return
+    }
+
+    const audioBuffer = await activeAudioContext.decodeAudioData(res)
+
+    const queueItem = {
+      audioBuffer,
+      text: ctx.data.chunk || '',
+      special: ctx.data.special || null,
+    }
+
+    playbackQueue.value.enqueue(queueItem)
   }
   catch (error) {
-    console.error('Speech generation failed:', error)
+    console.error('[TTS] Speech generation failed:', error)
+    if (error instanceof Error) {
+      console.error('[TTS] Error details:', error.message, error.stack)
+    }
   }
 }
 
@@ -234,25 +392,58 @@ function getVolumeWithMinMaxNormalizeWithFrameUpdates() {
   mouthOpenSize.value = calculateVolume(audioAnalyser.value!, 'linear')
 }
 
-function setupLipSync() {
+async function setupLipSync() {
   if (!lipSyncStarted.value) {
     getVolumeWithMinMaxNormalizeWithFrameUpdates()
-    audioContext.resume()
+    // 确保 AudioContext 处于运行状态
+    if (audioContext.value.state === 'suspended') {
+      try {
+        await audioContext.value.resume()
+      }
+      catch (error) {
+        console.error('[Stage] 恢复 AudioContext 失败:', error)
+      }
+    }
     lipSyncStarted.value = true
   }
 }
 
 function setupAnalyser() {
+  if (!audioContext.value) {
+    return
+  }
+
   if (!audioAnalyser.value) {
-    audioAnalyser.value = audioContext.createAnalyser()
-    connectAudioAnalyser(audioAnalyser.value)
+    try {
+      audioAnalyser.value = audioContext.value.createAnalyser()
+      connectAudioAnalyser(audioAnalyser.value)
+    }
+    catch (error) {
+      console.error('[Stage] ❌ 创建 AudioAnalyser 失败:', error)
+    }
   }
 }
 
 onBeforeMessageComposed(async () => {
   clearAll()
-  setupAnalyser()
-  setupLipSync()
+
+  // 确保 AudioContext 存在后再设置
+  if (audioContext.value) {
+    setupAnalyser()
+
+    // 确保 AudioContext 在用户交互后处于运行状态
+    if (audioContext.value.state === 'suspended') {
+      try {
+        await audioContext.value.resume()
+      }
+      catch (error) {
+        console.error('[TTS] 恢复 AudioContext 失败:', error)
+      }
+    }
+
+    await setupLipSync()
+  }
+
   // Reset assistant caption for a new message
   assistantCaption.value = ''
   postCaption({ type: 'caption-assistant', text: '' })
