@@ -24,6 +24,8 @@ const props = defineProps<{
   // Additional provider-specific settings
   additionalSettings?: Record<string, any>
   placeholder?: string
+  // Hide API Key input field
+  hideApiKey?: boolean
 }>()
 
 // Expose slots and emit events to allow customization
@@ -135,7 +137,7 @@ function handleResetVoiceSettings() {
           :description="t('settings.pages.providers.common.section.basic.description')"
           :on-reset="handleResetVoiceSettings"
         >
-          <ProviderApiKeyInput v-model="apiKey" :provider-name="providerMetadata?.localizedName" :placeholder="props.placeholder || 'API Key'" />
+          <ProviderApiKeyInput v-if="!props.hideApiKey" v-model="apiKey" :provider-name="providerMetadata?.localizedName" :placeholder="props.placeholder || 'API Key'" />
           <!-- Slot for provider-specific basic settings -->
           <slot name="basic-settings" />
         </ProviderBasicSettings>

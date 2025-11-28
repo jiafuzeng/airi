@@ -9,6 +9,10 @@ import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+// 保存状态
+const isSaving = ref(false)
+const saveSuccess = ref(false)
+
 const providersStore = useProvidersStore()
 const { providers } = storeToRefs(providersStore)
 const { t } = useI18n()
@@ -103,6 +107,45 @@ watch(voicePorts, () => {
     providers.value[providerId] = {}
   providers.value[providerId].voicePorts = voicePorts.value
 }, { deep: true })
+
+// 手动保存所有设置
+async function handleSaveSettings() {
+  isSaving.value = true
+  saveSuccess.value = false
+
+  try {
+    // 确保配置对象存在
+    if (!providers.value[providerId])
+      providers.value[providerId] = {}
+
+    // 保存所有配置
+    providers.value[providerId] = {
+      ...providers.value[providerId],
+      textLang: textLang.value,
+      textSplitMethod: textSplitMethod.value,
+      speedFactor: speedFactor.value,
+      topK: topK.value,
+      topP: topP.value,
+      temperature: temperature.value,
+      voicePorts: voicePorts.value,
+    }
+
+    // 模拟保存延迟，提供视觉反馈
+    await new Promise(resolve => setTimeout(resolve, 300))
+
+    saveSuccess.value = true
+    // 3秒后隐藏成功提示
+    setTimeout(() => {
+      saveSuccess.value = false
+    }, 3000)
+  }
+  catch (error) {
+    console.error('保存设置失败:', error)
+  }
+  finally {
+    isSaving.value = false
+  }
+}
 
 // 生成语音的函数（自定义实现，因为 GPT-SoVITS API 格式不兼容 OpenAI）
 async function handleGenerateSpeech(input: string, voiceId: string, _useSSML: boolean) {
@@ -292,7 +335,7 @@ async function handleGenerateSpeech(input: string, voiceId: string, _useSSML: bo
         || error.message.includes('Access-Control-Allow-Origin')
         || error.message.includes('ERR_FAILED')
         || error.name === 'TypeError' // fetch 被 CORS 阻止时通常抛出 TypeError
-      
+
       if (isCorsError) {
         console.error('[GPT-SoVITS] CORS 错误:', error.message)
         const isLocalhost = apiBaseUrl.includes('localhost') || apiBaseUrl.includes('127.0.0.1') || apiBaseUrl.includes('0.0.0.0')
@@ -320,6 +363,7 @@ async function handleGenerateSpeech(input: string, voiceId: string, _useSSML: bo
   <SpeechProviderSettings
     :provider-id="providerId"
     :default-model="defaultModel"
+    :hide-api-key="true"
   >
     <template #voice-settings>
       <!-- 声线配置 -->
@@ -429,6 +473,32 @@ async function handleGenerateSpeech(input: string, voiceId: string, _useSSML: bo
         :max="2.0"
         :step="0.1"
       />
+
+      <!-- 保存按钮 -->
+      <div flex="~ col gap-2" mt-4>
+        <button
+          border="primary-300 dark:primary-800 solid 2"
+          transition="all duration-250 ease-in-out"
+          rounded-lg px-6 py-3 text-sm font-medium
+          bg="primary-500 dark:primary-600"
+          text="white"
+          hover:bg="primary-600 dark:primary-700"
+          :disabled="isSaving"
+          :class="{ 'opacity-50 cursor-not-allowed': isSaving }"
+          @click="handleSaveSettings"
+        >
+          <div flex="~ row" items-center gap-2 justify-center>
+            <div v-if="isSaving" i-solar:loading-circle-bold-duotone animate-spin />
+            <div v-else-if="saveSuccess" i-solar:check-circle-bold-duotone />
+            <div v-else i-solar:diskette-bold-duotone />
+            <span>{{ isSaving ? '保存中...' : saveSuccess ? '保存成功' : '保存设置' }}</span>
+          </div>
+        </button>
+        <div v-if="saveSuccess" class="text-xs text-green-600 dark:text-green-400" flex="~ row" items-center gap-1>
+          <div i-solar:check-circle-bold-duotone />
+          <span>设置已保存</span>
+        </div>
+      </div>
     </template>
 
     <template #playground>
@@ -436,7 +506,7 @@ async function handleGenerateSpeech(input: string, voiceId: string, _useSSML: bo
         :available-voices="availableVoices"
         :generate-speech="handleGenerateSpeech"
         :api-key-configured="apiKeyConfigured"
-        :use-ssml="false"
+        :hide-ssml="true"
         default-text="你好，这是一个 GPT-SoVITS 语音合成测试。"
       />
     </template>

@@ -1268,19 +1268,8 @@ export const useProvidersStore = defineStore('providers', () => {
       capabilities: {
         // GPT-SoVITS 可能不支持列出语音，返回空数组或默认语音
         listVoices: async () => {
-          // GPT-SoVITS 通常不需要单独的语音列表，使用默认语音
-          return [
-            {
-              id: 'default',
-              name: 'Default Voice',
-              provider: 'gpt-sovits',
-              languages: [
-                { code: 'zh', title: 'Chinese' },
-                { code: 'ja', title: 'Japanese' },
-                { code: 'en', title: 'English' },
-              ],
-            },
-          ]
+          // GPT-SoVITS 使用自定义声线配置，不返回默认语音
+          return []
         },
       },
       validators: {

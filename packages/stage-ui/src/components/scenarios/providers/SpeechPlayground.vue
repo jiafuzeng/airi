@@ -3,14 +3,14 @@ import type { VoiceInfo } from '../../../stores/providers'
 import type { TTSInputChunk } from '../../../utils/tts'
 
 import { FieldCheckbox, FieldSelect } from '@proj-airi/ui'
-import { computed, nextTick, onUnmounted, ref, Transition, watch } from 'vue'
+import { computed, nextTick, onUnmounted, ref, Transition, watch, withDefaults } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { createQueue } from '../../../utils/queue'
 import { chunkTTSInput } from '../../../utils/tts'
 import { TestDummyMarker } from '../../gadgets'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   // Input fields
   defaultText?: string
   availableVoices: VoiceInfo[]
@@ -20,9 +20,25 @@ const props = defineProps<{
 
   // Current state
   apiKeyConfigured?: boolean
-}>()
+  
+  // Hide SSML option (only support plain text input)
+  hideSSML?: boolean
+}>(), {
+  hideSSML: false,
+})
 
 const { t } = useI18n()
+
+// Computed property for hideSSML to ensure reactivity
+// Always hide SSML when hideSSML prop is true, or when prop is not provided (default behavior)
+const hideSSML = computed(() => {
+  const shouldHide = props.hideSSML ?? false
+  // Force hide if prop is explicitly true
+  if (props.hideSSML === true) {
+    return true
+  }
+  return shouldHide
+})
 
 // Playground state
 const testText = ref(props.defaultText || 'Hello! This is a test of the voice synthesis.')
@@ -33,6 +49,13 @@ const audioPlayer = ref<HTMLAudioElement | null>(null)
 const useSSML = ref(false)
 const ssmlText = ref('')
 const selectedVoice = ref('')
+
+// Ensure useSSML is always false when hideSSML is true
+watch(hideSSML, (hide) => {
+  if (hide) {
+    useSSML.value = false
+  }
+}, { immediate: true })
 
 // 流式播放相关状态
 const ttsInputChunks = ref<TTSInputChunk[]>([])
@@ -230,7 +253,9 @@ async function chunkText(text: string): Promise<TTSInputChunk[]> {
 
 // Function to generate speech - 流式播放
 async function handleGenerateTestSpeech() {
-  if ((!testText.value.trim() && !useSSML.value) || (useSSML.value && !ssmlText.value.trim()) || !selectedVoice.value)
+  // If hideSSML is true, only check testText, otherwise check both
+    const shouldUseSSML = !hideSSML.value && useSSML.value
+  if ((!testText.value.trim() && !shouldUseSSML) || (shouldUseSSML && !ssmlText.value.trim()) || !selectedVoice.value)
     return
 
   // 如果正在播放，则停止
@@ -250,7 +275,7 @@ async function handleGenerateTestSpeech() {
       currentAudioElement.value = null
     }
 
-    const input = useSSML.value ? ssmlText.value : testText.value
+    const input = (!hideSSML.value && useSSML.value) ? ssmlText.value : testText.value
 
     console.log('[SpeechPlayground] 开始流式播放，文本:', `${input.substring(0, 50)}...`)
 
@@ -416,32 +441,15 @@ defineExpose({
       </div>
     </h2>
     <div flex="~ col gap-4">
-      <FieldCheckbox
-        v-model="useSSML"
-        :label="t('settings.pages.modules.speech.sections.section.voice-settings.use-ssml.label')"
-        :description="t('settings.pages.modules.speech.sections.section.voice-settings.use-ssml.description')"
+      <!-- SSML option removed - only plain text input is supported -->
+      <textarea
+        v-model="testText"
+        :placeholder="t('settings.pages.providers.provider.elevenlabs.playground.fields.field.input.placeholder')"
+        border="neutral-100 dark:neutral-800 solid 2 focus:neutral-200 dark:focus:neutral-700"
+        transition="all duration-250 ease-in-out"
+        bg="neutral-100 dark:neutral-800 focus:neutral-50 dark:focus:neutral-900"
+        h-24 w-full rounded-lg px-3 py-2 text-sm outline-none
       />
-
-      <template v-if="!useSSML">
-        <textarea
-          v-model="testText"
-          :placeholder="t('settings.pages.providers.provider.elevenlabs.playground.fields.field.input.placeholder')"
-          border="neutral-100 dark:neutral-800 solid 2 focus:neutral-200 dark:focus:neutral-700"
-          transition="all duration-250 ease-in-out"
-          bg="neutral-100 dark:neutral-800 focus:neutral-50 dark:focus:neutral-900"
-          h-24 w-full rounded-lg px-3 py-2 text-sm outline-none
-        />
-      </template>
-      <template v-else>
-        <textarea
-          v-model="ssmlText"
-          :placeholder="t('settings.pages.modules.speech.sections.section.voice-settings.input-ssml.placeholder')"
-          border="neutral-100 dark:neutral-800 solid 2 focus:neutral-200 dark:focus:neutral-700"
-          transition="all duration-250 ease-in-out"
-          bg="neutral-100 dark:neutral-800 focus:neutral-50 dark:focus:neutral-900"
-          h-48 w-full rounded-lg px-3 py-2 text-sm font-mono outline-none
-        />
-      </template>
 
       <FieldSelect
         v-model="selectedVoice"
@@ -457,8 +465,8 @@ defineExpose({
         <button
           border="neutral-800 dark:neutral-200 solid 2" transition="border duration-250 ease-in-out"
           rounded-lg px-4 text="neutral-100 dark:neutral-900" py-2 text-sm
-          :disabled="(isGenerating || isStreaming) || (!testText.trim() && !useSSML) || (useSSML && !ssmlText.trim()) || !selectedVoice || !apiKeyConfigured"
-          :class="{ 'opacity-50 cursor-not-allowed': (isGenerating || isStreaming) || (!testText.trim() && !useSSML) || (useSSML && !ssmlText.trim()) || !selectedVoice || !apiKeyConfigured }"
+          :disabled="(isGenerating || isStreaming) || (!testText.trim() && !useSSML) || (useSSML && !ssmlText.trim() && !hideSSML) || !selectedVoice || !apiKeyConfigured"
+          :class="{ 'opacity-50 cursor-not-allowed': (isGenerating || isStreaming) || (!testText.trim() && !useSSML) || (useSSML && !ssmlText.trim() && !hideSSML) || !selectedVoice || !apiKeyConfigured }"
           bg="neutral-700 dark:neutral-300" @click="handleGenerateTestSpeech"
         >
           <div flex="~ row" items-center gap-2>
