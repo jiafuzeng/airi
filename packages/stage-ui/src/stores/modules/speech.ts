@@ -251,7 +251,11 @@ export const useSpeechStore = defineStore('speech', () => {
         throw new Error(`无效的端口号: ${port}`)
       }
 
-      // 构建完整的 API URL: baseUrl + 端口号 + /tts（直接请求目标地址）
+      // 从 baseUrl 中提取主机地址（用于代理路径）
+      const baseUrlObj = new URL(apiBaseUrl)
+      const targetHost = baseUrlObj.hostname // 提取主机名，如 127.0.0.1 或 103.231.86.148
+
+      // 构建完整的 API URL: baseUrl + 端口号 + /tts
       const apiUrl = `${apiBaseUrl}:${port}/tts`
 
       // 准备请求参数
@@ -271,22 +275,43 @@ export const useSpeechStore = defineStore('speech', () => {
       }
 
       try {
-        // 直接使用绝对 URL 请求目标地址
-        const url = new URL(apiUrl)
-        Object.keys(params).forEach((key) => {
-          const value = params[key as keyof typeof params]
-          if (value !== undefined && value !== null) {
-            url.searchParams.append(key, String(value))
-          }
-        })
+        // 自动检测并使用代理，避免证书和 CORS 问题（用户无感知）
+        const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:'
+        const isHttpsTarget = apiBaseUrl.startsWith('https://')
+        const shouldUseProxy = isHttps || isHttpsTarget // HTTPS 页面或 HTTPS 目标都使用代理
 
-        const response = await fetch(url.toString(), {
+        let finalUrl: string
+        if (shouldUseProxy) {
+          // 使用代理路径：/api/gpt-sovits/目标地址/端口号/tts
+          const urlObj = new URL(`/api/gpt-sovits/${targetHost}/${port}/tts`, window.location.origin)
+          Object.keys(params).forEach((key) => {
+            const value = params[key as keyof typeof params]
+            if (value !== undefined && value !== null) {
+              urlObj.searchParams.append(key, String(value))
+            }
+          })
+          finalUrl = urlObj.toString()
+        }
+        else {
+          // 直接使用配置的 IP + 端口/tts 进行请求（HTTP 环境）
+          const url = new URL(apiUrl)
+          Object.keys(params).forEach((key) => {
+            const value = params[key as keyof typeof params]
+            if (value !== undefined && value !== null) {
+              url.searchParams.append(key, String(value))
+            }
+          })
+          finalUrl = url.toString()
+        }
+
+        const response = await fetch(finalUrl, {
           method: 'GET',
           headers: {
             Accept: 'audio/*',
           },
           // 增加超时时间，因为 GPT-SoVITS 可能需要较长时间生成音频
           signal: AbortSignal.timeout(60000), // 60 秒超时
+          mode: 'cors', // 明确指定 CORS 模式
         })
 
         if (!response.ok) {

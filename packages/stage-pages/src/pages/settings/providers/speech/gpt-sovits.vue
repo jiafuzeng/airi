@@ -189,6 +189,10 @@ async function handleGenerateSpeech(input: string, voiceId: string, _useSSML: bo
     throw new Error(`无效的端口号: ${port}`)
   }
 
+  // 从 baseUrl 中提取主机地址（用于代理路径）
+  const baseUrlObj = new URL(apiBaseUrl)
+  const targetHost = baseUrlObj.hostname // 提取主机名，如 127.0.0.1 或 103.231.86.148
+
   // 构建完整的 API URL: baseUrl + 端口号 + /tts
   const apiUrl = `${apiBaseUrl}:${port}/tts`
   console.info('[GPT-SoVITS] 请求 URL:', apiUrl)
@@ -236,16 +240,38 @@ async function handleGenerateSpeech(input: string, voiceId: string, _useSSML: bo
   }
 
   try {
-    // 使用 GET 请求（根据 Python 客户端代码）
-    // 直接使用绝对 URL 请求目标地址
-    const url = new URL(apiUrl)
+    // 自动检测并使用代理，避免证书和 CORS 问题（用户无感知）
+    // 如果当前页面是 HTTPS，或者目标服务器是 HTTPS，则使用代理
+    const isHttps = window.location.protocol === 'https:'
+    const isHttpsTarget = apiBaseUrl.startsWith('https://')
+    const shouldUseProxy = isHttps || isHttpsTarget // HTTPS 页面或 HTTPS 目标都使用代理
 
-    Object.keys(params).forEach((key) => {
-      const value = params[key as keyof typeof params]
-      if (value !== undefined && value !== null) {
-        url.searchParams.append(key, String(value))
-      }
-    })
+    let finalUrl: string
+    if (shouldUseProxy) {
+      // 使用代理路径：/api/gpt-sovits/目标地址/端口号/tts
+      // 代理会自动处理证书验证和 CORS，用户完全无感知
+      const urlObj = new URL(`/api/gpt-sovits/${targetHost}/${port}/tts`, window.location.origin)
+      Object.keys(params).forEach((key) => {
+        const value = params[key as keyof typeof params]
+        if (value !== undefined && value !== null) {
+          urlObj.searchParams.append(key, String(value))
+        }
+      })
+      finalUrl = urlObj.toString()
+      console.info('[GPT-SoVITS] ✅ 使用代理路径（自动处理证书和 CORS，用户无感知）')
+    }
+    else {
+      // 直接使用配置的 IP + 端口/tts 进行请求（HTTP 环境）
+      const url = new URL(apiUrl)
+      Object.keys(params).forEach((key) => {
+        const value = params[key as keyof typeof params]
+        if (value !== undefined && value !== null) {
+          url.searchParams.append(key, String(value))
+        }
+      })
+      finalUrl = url.toString()
+      console.info('[GPT-SoVITS] ⚠️ 直接请求目标地址（HTTP 环境）')
+    }
 
     console.info('[GPT-SoVITS] 输入文本:', input.trim())
     console.info('[GPT-SoVITS] 检测到的语言:', detectedLang)
@@ -255,18 +281,16 @@ async function handleGenerateSpeech(input: string, voiceId: string, _useSSML: bo
     console.info('[GPT-SoVITS] Base URL:', apiBaseUrl)
     console.info('[GPT-SoVITS] 端口号:', port)
     console.info('[GPT-SoVITS] 原始 API URL:', apiUrl)
-    console.info('[GPT-SoVITS] 最终请求 URL:', url.toString())
+    console.info('[GPT-SoVITS] 最终请求 URL:', finalUrl)
     console.info('[GPT-SoVITS] 请求参数:', params)
-    console.info('[GPT-SoVITS] ⚠️ 直接请求目标地址，不使用代理')
 
-    const response = await fetch(url.toString(), {
+    const response = await fetch(finalUrl, {
       method: 'GET',
       headers: {
         Accept: 'audio/*',
       },
       // 增加超时时间，因为 GPT-SoVITS 可能需要较长时间生成音频
       signal: AbortSignal.timeout(60000), // 60 秒超时
-      // 注意：如果遇到 CORS 错误，需要在服务器端添加 CORS 头
       mode: 'cors', // 明确指定 CORS 模式
     })
 
@@ -281,7 +305,7 @@ async function handleGenerateSpeech(input: string, voiceId: string, _useSSML: bo
 
       // 如果是 404 错误，提示可能的原因
       if (response.status === 404) {
-        throw new Error(`GPT-SoVITS API 请求失败: 404 Not Found\n\n可能的原因:\n1. 目标服务器未运行在端口 ${port}\n2. API 路径不正确\n3. 服务器地址配置错误\n\n请求的目标地址: ${url.toString()}\n请确认服务器是否在 ${apiBaseUrl}:${port} 上运行`)
+        throw new Error(`GPT-SoVITS API 请求失败: 404 Not Found\n\n可能的原因:\n1. 目标服务器未运行在端口 ${port}\n2. API 路径不正确\n3. 服务器地址配置错误\n\n请求的目标地址: ${finalUrl}\n请确认服务器是否在 ${apiBaseUrl}:${port} 上运行`)
       }
 
       throw new Error(`GPT-SoVITS API 请求失败: ${response.status} ${response.statusText}. ${errorText}`)

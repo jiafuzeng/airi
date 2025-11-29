@@ -2,6 +2,7 @@ import { join, resolve } from 'node:path'
 import { cwd, env } from 'node:process'
 
 import VueI18n from '@intlify/unplugin-vue-i18n/vite'
+import basicSsl from '@vitejs/plugin-basic-ssl'
 import Vue from '@vitejs/plugin-vue'
 import Unocss from 'unocss/vite'
 import Info from 'unplugin-info/vite'
@@ -17,6 +18,8 @@ import { templateCompilerOptions } from '@tresjs/core'
 import { LFS, SpaceCard } from 'hfup/vite'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
+
+import { dynamicGptSovitsProxy } from './vite-plugin-dynamic-proxy'
 
 export default defineConfig({
   optimizeDeps: {
@@ -62,29 +65,34 @@ export default defineConfig({
         `${resolve(join(import.meta.dirname, '..', '..', 'packages', 'stage-pages', 'src'))}/*.vue`,
       ],
     },
-    // 代理配置：用于解决 GPT-SoVITS 等外部服务的 CORS 问题
-    // 如果遇到 CORS 错误，可以在配置中将 Base URL 设置为 /api/gpt-sovits
-    // 然后取消下面的注释来启用代理
-    // proxy: {
-    //   '/api/gpt-sovits': {
-    //     target: 'http://103.231.86.148:9880',
-    //     changeOrigin: true,
-    //     rewrite: (path) => path.replace(/^\/api\/gpt-sovits/, ''),
-    //     configure: (proxy, _options) => {
-    //       proxy.on('error', (err, _req, _res) => {
-    //         console.log('proxy error', err)
-    //       })
-    //       proxy.on('proxyReq', (proxyReq, req, _res) => {
-    //         console.log('Sending Request to the Target:', req.method, req.url)
-    //       })
-    //       proxy.on('proxyRes', (proxyRes, req, _res) => {
-    //         console.log('Received Response from the Target:', proxyRes.statusCode, req.url)
-    //       })
-    //     },
-    //   },
-    // },
+    // 代理配置已移至 vite-plugin-dynamic-proxy.ts
+    // 使用自定义插件处理动态目标地址和端口号
   },
   plugins: [
+    // 动态代理插件：处理 GPT-SoVITS 的动态目标地址
+    // 支持格式：/api/gpt-sovits/目标地址/端口号/路径
+    dynamicGptSovitsProxy(),
+
+    // Enable HTTPS with self-signed certificate when VITE_HTTPS is set
+    // basicSsl plugin automatically configures HTTPS in the server config
+    // It must be the first plugin to ensure HTTPS is properly enabled
+    ...(env.VITE_HTTPS === 'true' || env.VITE_HTTPS === '1'
+      ? [basicSsl({
+          name: env.VITE_HOST || 'localhost',
+          certDir: join(import.meta.dirname, '.cert'),
+          domains: [
+            'localhost',
+            '127.0.0.1',
+            '0.0.0.0',
+            env.VITE_HOST || 'localhost',
+            // 如果 VITE_HOST 是 IP 地址，也包含它
+            ...(env.VITE_HOST && env.VITE_HOST !== 'localhost' && env.VITE_HOST !== '0.0.0.0' ? [env.VITE_HOST] : []),
+            // 如果 VITE_SSL_DOMAINS 存在，解析并添加
+            ...(env.VITE_SSL_DOMAINS ? env.VITE_SSL_DOMAINS.split(',').map(d => d.trim()).filter(Boolean) : []),
+          ].filter((v, i, a) => a.indexOf(v) === i), // 去重
+        })]
+      : []),
+
     Info(),
 
     Yaml(),
